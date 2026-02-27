@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Driver Academy: Road to F1</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #15151e; color: white; font-family: sans-serif; user-select: none; }
+        .tab-active { color: #e10600; font-weight: bold; }
+        .tab-inactive { color: #949498; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const SAVE_KEY = "driverAcademySave_v1";
+
+        const INITIAL_STATE = {
+            player: { name: "Player One", age: 16, pace: 60, racecraft: 60, consistency: 60, rep: 0, cash: 0, series: "Karting", teamId: "t1" },
+            time: { season: 2026, week: 1 },
+            points: {}
+        };
+
+        const TEAMS = [
+            { id: "t1", name: "Red Karting", series: "Karting", perf: 50, cost: 0 },
+            { id: "t2", name: "Blue Sparks", series: "Karting", perf: 60, cost: 50 },
+            { id: "t3", name: "F3 Prema", series: "Formula 3", perf: 75, cost: 250 },
+            { id: "t4", name: "F3 ART", series: "Formula 3", perf: 80, cost: 400 },
+            { id: "t5", name: "F2 Carlin", series: "Formula 2", perf: 85, cost: 1000 },
+            { id: "t6", name: "F1 Red Bull", series: "Formula 1", perf: 98, cost: 3000 }
+        ];
+
+        const AI_DRIVERS = [
+            { name: "M. Verstappen Jr", pace: 90, racecraft: 85, consistency: 80, series: "Formula 1", teamId: "t6" },
+            { name: "L. Hamilton II", pace: 80, racecraft: 85, consistency: 75, series: "Formula 3", teamId: "t4" },
+            { name: "A. Antonelli", pace: 65, racecraft: 60, consistency: 60, series: "Karting", teamId: "t2" },
+            { name: "O. Bearman", pace: 78, racecraft: 70, consistency: 65, series: "Formula 3", teamId: "t3" }
+        ];
+
+        function App() {
+            const [view, setView] = useState("dashboard");
+            const [lastRace, setLastRace] = useState(null);
+
+            // --- LOAD SYSTEM ---
+            const [state, setState] = useState(() => {
+                const savedData = localStorage.getItem(SAVE_KEY);
+                if (savedData) {
+                    try {
+                        return JSON.parse(savedData);
+                    } catch (e) {
+                        console.error("Save file corrupted, loading new game.");
+                        return INITIAL_STATE;
+                    }
+                }
+                return INITIAL_STATE;
+            });
+
+            // --- SAVE SYSTEM ---
+            // This runs automatically every time 'state' changes
+            useEffect(() => {
+                localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+            }, [state]);
+
+            const currentTeam = TEAMS.find(t => t.id === state.player.teamId) || TEAMS[0];
+
+            const resetCareer = () => {
+                if (window.confirm("Are you sure you want to erase all progress and start over?")) {
+                    setState(INITIAL_STATE);
+                    setLastRace(null);
+                    setView("dashboard");
+                }
+            };
+
+            const simulateRace = () => {
+                if (state.time.week > 10) return handleEndSeason();
+
+                let grid = AI_DRIVERS.filter(d => d.series === state.player.series).map(d => ({...d, isPlayer: false}));
+                grid.push({...state.player, isPlayer: true, teamPerf: currentTeam.perf});
+
+                const results = grid.map(driver => {
+                    const tPerf = driver.isPlayer ? currentTeam.perf : TEAMS.find(t => t.id === driver.teamId).perf;
+                    const chaos = (100 - driver.consistency) * (Math.random() * 0.3 - 0.15); 
+                    const score = (driver.pace * 0.4) + (driver.racecraft * 0.2) + (tPerf * 0.4) + chaos;
+                    return { ...driver, score };
+                }).sort((a, b) => b.score - a.score);
+
+                const pts = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
+                let newPoints = { ...state.points };
+                let repGained = 0;
+                let cashGained = 0;
+
+                results.forEach((r, i) => {
+                    const awarded = pts[i] || 0;
+                    newPoints[r.name] = (newPoints[r.name] || 0) + awarded;
+                    
+                    if (r.isPlayer) {
+                        if (i === 0) repGained = 50;
+                        else if (i < 3) repGained = 30;
+                        else if (i < 10) repGained = 10;
+                        else repGained = 2;
+
+                        const seriesMulti = state.player.series === "Karting" ? 500 : state.player.series === "Formula 3" ? 2000 : 10000;
+                        cashGained = awarded * seriesMulti;
+                    }
+                });
+
+                setState(prev => ({
+                    ...prev,
+                    player: {
+                        ...prev.player,
+                        rep: prev.player.rep + repGained,
+                        cash: prev.player.cash + cashGained,
+                        pace: prev.player.pace + 0.1 
+                    },
+                    time: { ...prev.time, week: prev.time.week + 1 },
+                    points: newPoints
+                }));
+
+                setLastRace({ results, repGained, cashGained });
+            };
+
+            const handleEndSeason = () => {
+                alert(`Season ${state.time.season} Complete! Moving to next year.`);
+                setState(prev => ({
+                    ...prev,
+                    time: { season: prev.time.season + 1, week: 1 },
+                    points: {}, 
+                    player: { ...prev.player, age: prev.player.age + 1 }
+                }));
+                setLastRace(null);
+            };
+
+            const signContract = (team) => {
+                if (state.player.rep >= team.cost) {
+                    setState(prev => ({
+                        ...prev,
+                        player: { ...prev.player, teamId: team.id, series: team.series }
+                    }));
+                    alert(`Signed with ${team.name}!`);
+                } else {
+                    alert("Not enough reputation to sign this contract.");
+                }
+            };
+
+            const trainStat = (stat) => {
+                const cost = 1000;
+                if (state.player.cash >= cost) {
+                    setState(prev => ({
+                        ...prev,
+                        player: { ...prev.player, cash: prev.player.cash - cost, [stat]: prev.player[stat] + 1 }
+                    }));
+                } else {
+                    alert("Not enough cash to train.");
+                }
+            };
+
+            return (
+                <div className="flex flex-col h-screen max-w-md mx-auto bg-[#1f1f27] border-x border-gray-800 relative">
+                    {/* Header */}
+                    <header className="bg-black p-4 border-b-2 border-[#e10600] flex justify-between items-center text-sm">
+                        <div>
+                            <div className="text-gray-400 font-bold uppercase">{state.player.series}</div>
+                            <div>Season {state.time.season} | Wk {state.time.week}/10</div>
+                        </div>
+                        <div className="text-right flex flex-col items-end">
+                            <div className="text-[#38d1ff] font-bold">${state.player.cash.toLocaleString()}</div>
+                            <div className="text-yellow-500 font-bold">{state.player.rep} Rep</div>
+                            <button onClick={resetCareer} className="text-[10px] text-gray-500 mt-1 underline">Reset Career</button>
+                        </div>
+                    </header>
+
+                    {/* Main Content Area */}
+                    <main className="flex-1 overflow-y-auto p-4 pb-20">
+                        {view === "dashboard" && (
+                            <div className="space-y-4">
+                                <div className="bg-[#15151e] p-4 rounded-lg border-l-4 border-[#e10600]">
+                                    <h2 className="text-xl font-bold">{state.player.name} (Age: {state.player.age})</h2>
+                                    <p className="text-sm text-gray-400">{currentTeam.name} (Car Perf: {currentTeam.perf})</p>
+                                    <div className="grid grid-cols-2 gap-2 mt-4 text-sm">
+                                        <div>Pace: <span className="font-bold text-white">{state.player.pace.toFixed(1)}</span></div>
+                                        <div>Racecraft: <span className="font-bold text-white">{state.player.racecraft.toFixed(1)}</span></div>
+                                        <div>Consistency: <span className="font-bold text-white">{state.player.consistency.toFixed(1)}</span></div>
+                                    </div>
+                                </div>
+
+                                <button onClick={simulateRace} className="w-full bg-[#e10600] hover:bg-red-700 text-white font-bold py-4 rounded-lg uppercase tracking-wider active:scale-95 transition-transform">
+                                    Simulate Next Race
+                                </button>
+
+                                {lastRace && (
+                                    <div className="bg-[#15151e] p-4 rounded-lg">
+                                        <h3 className="font-bold mb-2">Last Race Results</h3>
+                                        <div className="text-sm text-green-400 mb-2">+${lastRace.cashGained.toLocaleString()} | +{lastRace.repGained} Rep</div>
+                                        {lastRace.results.map((r, i) => (
+                                            <div key={i} className={`flex justify-between py-1 border-b border-gray-800 ${r.isPlayer ? 'text-[#e10600] font-bold' : 'text-gray-300'}`}>
+                                                <span>{i + 1}. {r.name}</span>
+                                                <span className="text-xs text-gray-500">{r.score.toFixed(1)}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {view === "market" && (
+                            <div className="space-y-4">
+                                <h2 className="text-xl font-bold mb-4">Driver Market</h2>
+                                {TEAMS.map(team => (
+                                    <div key={team.id} className="bg-[#15151e] p-4 rounded-lg flex justify-between items-center">
+                                        <div>
+                                            <div className="font-bold">{team.name}</div>
+                                            <div className="text-xs text-gray-400">{team.series} | Perf: {team.perf}</div>
+                                        </div>
+                                        <button 
+                                            onClick={() => signContract(team)}
+                                            className={`px-3 py-1 rounded text-sm font-bold ${state.player.rep >= team.cost && state.player.teamId !== team.id ? 'bg-white text-black hover:bg-gray-200' : 'bg-gray-700 text-gray-500 cursor-not-allowed'}`}
+                                        >
+                                            {state.player.teamId === team.id ? 'Current' : `${team.cost} Rep`}
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {view === "training" && (
+                            <div className="space-y-4">
+                                <h2 className="text-xl font-bold mb-4">Training Facility</h2>
+                                <p className="text-sm text-gray-400 mb-4">Spend $1,000 to improve a stat by +1 point.</p>
+                                {['pace', 'racecraft', 'consistency'].map(stat => (
+                                    <div key={stat} className="bg-[#15151e] p-4 rounded-lg flex justify-between items-center">
+                                        <div className="capitalize font-bold">{stat} ({Math.floor(state.player[stat])})</div>
+                                        <button onClick={() => trainStat(stat)} className="bg-[#38d1ff] hover:bg-blue-400 text-black px-4 py-2 rounded font-bold text-sm">
+                                            Train
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </main>
+
+                    {/* Bottom Nav */}
+                    <nav className="absolute bottom-0 w-full bg-black border-t border-gray-800 flex justify-around p-4 text-xs font-bold uppercase tracking-wider">
+                        <button onClick={() => setView("dashboard")} className={view === "dashboard" ? "tab-active" : "tab-inactive hover:text-white"}>Home</button>
+                        <button onClick={() => setView("training")} className={view === "training" ? "tab-active" : "tab-inactive hover:text-white"}>Train</button>
+                        <button onClick={() => setView("market")} className={view === "market" ? "tab-active" : "tab-inactive hover:text-white"}>Market</button>
+                    </nav>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
